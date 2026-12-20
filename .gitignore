@@ -1,0 +1,14 @@
+# Downloaded Perfetto binary (re-installed via ./setup.sh)
+bin/
+
+# Captured benchmark artifacts (large .pftrace, screenshots, raw logcat)
+runs/
+
+# Python caches
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Temp files
+*.tmp
+*.log
