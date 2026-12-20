@@ -113,6 +113,9 @@ def apply_changes(base: Dict[str, Any], args: argparse.Namespace) -> Dict[str, A
     if args.emulator is not None:
         cfg["emulator"] = args.emulator
 
+    if args.dxwrapper is not None:
+        cfg["dxwrapper"] = args.dxwrapper
+
     if args.exec_args is not None:
         cfg["execArgs"] = args.exec_args
 
@@ -180,6 +183,7 @@ def main() -> int:
     p.add_argument("--show-fps", choices=["true", "false"], default=None)
     p.add_argument("--fps-limit", type=int, default=None, help="0 disables fpsLimiterEnabled; >0 sets target")
     p.add_argument("--emulator", default=None, help="FEXCore or Box64")
+    p.add_argument("--dxwrapper", default=None, help="dxvk, vkd3d, or wined3d")
     p.add_argument("--fex-preset", default=None, help="FEXCore preset (e.g. PERFORMANCE, FAST)")
     p.add_argument("--box64-preset", default=None, help="Box64 preset")
     p.add_argument("--exec-args", default=None, help="Set execArgs")

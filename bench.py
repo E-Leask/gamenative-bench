@@ -29,6 +29,18 @@ KNOWN_GAMES = {
         "game_name": "Portal",
         "default_config": ROOT / "configs" / "portal_live_baseline.json",
     },
+    "peak": {
+        "app_id": 3527290,
+        "source": "STEAM",
+        "game_name": "PEAK",
+        "default_config": ROOT / "configs" / "peak_baseline.json",
+    },
+    "valheim": {
+        "app_id": 892970,
+        "source": "STEAM",
+        "game_name": "Valheim",
+        "default_config": ROOT / "configs" / "valheim_baseline.json",
+    },
 }
 
 
@@ -179,6 +191,14 @@ def capture_window(
 
     # Dump logcat
     adb.dump_logcat(serial, run_dir / "logcat.txt")
+    # Pull Unity Player.log from /sdcard/Download/ if present
+    for cand in (f"{run_dir.name.split('_')[2]}_player.log", "peak_player.log", "valheim_player.log"):
+        remote_ulog = f"/sdcard/Download/{cand}"
+        if adb.adb_shell(f"[ -f '{remote_ulog}' ] && echo YES || true", serial=serial).strip() == "YES":
+            if adb.pull_file(serial, remote_ulog, run_dir / "unity_player.log"):
+                meta["unity_log_pulled"] = remote_ulog
+                print(f"[capture] Pulled {cand} ({(run_dir / 'unity_player.log').stat().st_size / 1024:.1f} KiB)")
+                break
     meta["resumed_activity_end"] = adb.get_resumed_activity(serial)
     return meta
 
@@ -225,6 +245,8 @@ def cmd_run(args: argparse.Namespace) -> int:
 
     pre_pc = adb.list_powercontrol_files(serial)
     adb.clear_logcat(serial)
+    # Remove stale Unity player log before launch so we capture only this run
+    adb.adb_shell(f"rm -f '/sdcard/Download/{game_key}_player.log'", serial=serial)
 
     print(
         f"[bench] Launching {source}_{app_id} via app.gamenative.LAUNCH_GAME"

@@ -100,10 +100,18 @@ def tap_first(
 
 def open_game_options(serial: str, game_name: str, verbose: bool = True) -> ET.Element:
     """Open GameNative -> navigate to `game_name` detail page -> open Options sheet."""
-    # Start fresh on MainActivity so we're in a predictable state
-    adb.adb_shell("am force-stop app.gamenative", serial=serial, timeout=15.0)
+    # Start fresh on MainActivity and clear any lingering DocumentsUI picker
+    adb.adb_shell(
+        "am force-stop com.google.android.documentsui; am force-stop app.gamenative",
+        serial=serial,
+        timeout=15.0,
+    )
     time.sleep(1.0)
-    adb.adb_shell("am start -n app.gamenative/app.gamenative.MainActivity", serial=serial, timeout=15.0)
+    adb.adb_shell(
+        "am start -f 0x10008000 -n app.gamenative/app.gamenative.MainActivity",
+        serial=serial,
+        timeout=15.0,
+    )
     time.sleep(5.0)
 
     root = dump_ui(serial)
@@ -182,12 +190,26 @@ def _select_file_in_documentsui(serial: str, filename: str, verbose: bool = True
         tap(serial, center(node[0]["rect"]), wait=1.8)  # type: ignore
         return
 
-    # Otherwise open Downloads via navigation drawer OR DocumentsUI Search
+    # Navigate via Show roots -> Device storage (e.g. Pixel 10) -> Download (bypasses MediaStore Recent/Downloads lag)
     if tap_first(serial, root, desc_contains="Show roots", wait=1.2) or tap_first(
         serial, root, desc_contains="Open navigation drawer", wait=1.2
     ):
         root = dump_ui(serial)
-        if tap_first(serial, root, text="Downloads", wait=1.5):
+        model = adb.adb_shell("getprop ro.product.model", serial=serial).strip()
+        if model and tap_first(serial, root, text=model, wait=1.5):
+            root = dump_ui(serial)
+            if tap_first(serial, root, text="Download", wait=1.5):
+                root = dump_ui(serial)
+                for _ in range(4):
+                    node = find_nodes(root, text=filename)
+                    if node:
+                        if verbose:
+                            print(f"[ui] Selecting {filename!r} from {model} -> Download")
+                        tap(serial, center(node[0]["rect"]), wait=1.8)  # type: ignore
+                        return
+                    swipe(serial, 540, 1750, 540, 650, ms=350, wait=0.8)
+                    root = dump_ui(serial)
+        elif tap_first(serial, root, text="Downloads", wait=1.5):
             root = dump_ui(serial)
             node = find_nodes(root, text=filename)
             if node:
@@ -233,13 +255,21 @@ def set_renderer_present_mode(
     game_name: str,
     mode: str,
     already_in_options: bool = False,
+    already_on_detail: bool = False,
     verbose: bool = True,
 ) -> None:
     """Set `Renderer Present Mode` (`fifo` or `mailbox`) in Edit container -> Graphics -> Save.
 
     Needed because GameNative v1.4.2's JSON importer omits `rendererPresentMode`.
     """
-    if not already_in_options:
+    if already_on_detail:
+        # We're already on the game detail page right after Import — just tap Options
+        for _ in range(3):
+            root = dump_ui(serial)
+            if find_nodes(root, text="Quick Actions") or find_nodes(root, text="Edit container"):
+                break
+            tap_first(serial, root, desc="Options", wait=1.5)
+    elif not already_in_options:
         open_game_options(serial, game_name, verbose=verbose)
     root = dump_ui(serial)
     if not find_nodes(root, text="Edit container"):
@@ -295,18 +325,23 @@ def import_config(
     cfg_data = json.loads(local_json.read_text(encoding="utf-8"))
     desired_present_mode = cfg_data.get("rendererPresentMode")
 
-    remote_name = local_json.name
+    # Always push to a fixed top-sorted filename so DocumentsUI finds it immediately without clutter
+    remote_name = "_gn_bench_import.json"
     remote_path = f"/sdcard/Download/{remote_name}"
     if verbose:
-        print(f"[ui] Pushing {local_json} -> {remote_path}")
+        print(f"[ui] Pushing {local_json.name} -> {remote_path}")
+    adb.adb_shell(f"rm -f '{remote_path}'", serial=serial, timeout=10.0)
     if not adb.push_file(serial, local_json, remote_path):
         raise RuntimeError(f"Failed to push {local_json} to {remote_path}")
-    # Trigger media scanner so DocumentsUI sees the file immediately
+    # Trigger modern Android MediaStore scan on canonical /storage/emulated/0 path so DocumentsUI sees it immediately
+    canonical = f"/storage/emulated/0/Download/{remote_name}"
     adb.adb_shell(
-        f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{remote_path} >/dev/null 2>&1 || true",
+        f"content call --uri content://media --method scan_file --arg '{canonical}' >/dev/null 2>&1 || "
+        f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{canonical} >/dev/null 2>&1 || true",
         serial=serial,
         timeout=10.0,
     )
+    time.sleep(1.0)
 
     open_game_options(serial, game_name, verbose=verbose)
     root = scroll_sheet_to_text(serial, "Import config", verbose=verbose)
@@ -326,11 +361,18 @@ def import_config(
     if verbose:
         print(f"[ui] Import complete for {game_name} ({remote_name})")
 
-    # GameNative v1.4.2 JSON import resets/ignores rendererPresentMode; sync it via UI if specified
-    if desired_present_mode in ("fifo", "mailbox") and desired_present_mode != "fifo":
+    # GameNative v1.4.2 JSON import resets rendererPresentMode to fifo; sync via Graphics tab right from detail page
+    if desired_present_mode in ("fifo", "mailbox"):
         if verbose:
             print(f"[ui] Syncing rendererPresentMode={desired_present_mode!r} via Graphics tab...")
-        set_renderer_present_mode(serial, game_name, desired_present_mode, verbose=verbose)
+        try:
+            set_renderer_present_mode(
+                serial, game_name, desired_present_mode, already_on_detail=True, verbose=verbose
+            )
+        except Exception:
+            set_renderer_present_mode(
+                serial, game_name, desired_present_mode, already_on_detail=False, verbose=verbose
+            )
 
 
 def export_config(

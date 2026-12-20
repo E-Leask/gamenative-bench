@@ -425,6 +425,7 @@ def synthesize_diagnosis(
         game_keywords = (
             "gamenative", "wine", "fex", "box64", "hl2", "dxvk", "vkd3d",
             "wrapper", "xserver", "pulse", "glthread", "d3d", "steam", "proton",
+            "peak", "valheim", "unity", "gfxdevice", "worker", "mono", "il2cpp", "rgx",
         )
         game_threads = [
             t for t in pf.get("top_threads", [])
@@ -533,6 +534,24 @@ def synthesize_diagnosis(
     }
 
 
+def parse_unity_log(run_dir: Path) -> Dict[str, Any]:
+    path = run_dir / "unity_player.log"
+    if not path.exists():
+        return {"available": False}
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    info: Dict[str, Any] = {"available": True, "total_lines": len(lines), "renderer": None, "gpu": None, "errors": []}
+    err_rx = re.compile(r"error|exception|crash|failed|vk_|d3d11|abort|fallback|unsupported|nullreference", re.I)
+    for line in lines:
+        s = line.strip()
+        if not info["renderer"] and ("Direct3D:" in s or "Initialize engine version:" in s or "Vulkan:" in s or "OpenGL:" in s):
+            info["renderer"] = (info["renderer"] + " | " if info["renderer"] else "") + s[:140]
+        if not info["gpu"] and s.startswith("Renderer:"):
+            info["gpu"] = s[:140]
+        if err_rx.search(s) and len(info["errors"]) < 15:
+            info["errors"].append(s[:200])
+    return info
+
+
 def analyze_run(run_dir: Path) -> Dict[str, Any]:
     meta_path = run_dir / "run_meta.json"
     run_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.exists() else {}
@@ -545,6 +564,7 @@ def analyze_run(run_dir: Path) -> Dict[str, Any]:
     th = parse_thermals(run_dir)
     vis = parse_screenshots(run_dir)
     logs = parse_logcat(run_dir)
+    ulog = parse_unity_log(run_dir)
     diag = synthesize_diagnosis(run_meta, pc, sf, pf, th, vis, logs, config_snap)
 
     report = {
@@ -557,6 +577,7 @@ def analyze_run(run_dir: Path) -> Dict[str, Any]:
         "thermals": th,
         "visual": vis,
         "logcat": logs,
+        "unity_log": ulog,
         "diagnosis": diag,
     }
     (run_dir / "report.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
@@ -688,6 +709,14 @@ def format_markdown_report(r: Dict[str, Any]) -> str:
         for cat in ("crash", "vulkan_error"):
             for sample in logs["samples"].get(cat, [])[:3]:
                 lines.append(f"  - `[{cat}]` `{sample}`")
+    ulog = r.get("unity_log") or {}
+    if ulog.get("available"):
+        lines.append(
+            f"- **Unity Player.log ({ulog['total_lines']} lines):** "
+            f"gpu=`{ulog.get('gpu')}` | engine=`{ulog.get('renderer')}` | errors={len(ulog.get('errors', []))}"
+        )
+        for err in ulog.get("errors", [])[:5]:
+            lines.append(f"  - `[unity]` `{err}`")
     lines.append("")
 
     # Diagnosis

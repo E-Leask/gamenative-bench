@@ -97,3 +97,34 @@ python3 analyze.py compare
 ### Recommended Configs
 - **Best Overall (1080p, clean play):** [`configs/portal_v3_1080p_uncapped.json`](configs/portal_v3_1080p_uncapped.json) — identical to our best-performing `v4` run (`cpuList=2,3,4,5,6,7`, `1920x1080`, `mailbox` + `immediate`, `bcnEmulationCache=1`, `asyncCache=1`, `DXVK_CONFIG=d3d9.presentInterval=0;dxgi.syncInterval=0`), without the on-screen `DXVK_HUD` overlay.
 - **Best Battery / Cooler Alternative (720p):** [`configs/portal_v2_uncapped.json`](configs/portal_v2_uncapped.json) — same CPU/DXVK/PowerVR optimizations at `1280x720` for lower power draw and temps.
+
+---
+
+## PEAK (`STEAM_3527290`) Benchmark Results & Recommended Config (Pixel 10)
+
+**Test Environment:** Google Pixel 10 (Tensor G5 / PowerVR DXT-48-1536), Android 17, GameNative `v1.4.2` (`proton-11.0-3-arm64ec-2`, FEXCore `2611-gn-13` `EXTREME`, `wrapper-gamenative`, Unity `6000.3.15f1`).
+
+### Tested Progression (Container + In-Game Settings)
+| Run | Scene / Settings | Avg FPS | 1% Low | p50 / p95 ms | Max Spike | Draw Calls / Passes / Barriers | GPU Load |
+|---|---|---:|---:|---|---:|---|---:|
+| `baseline` | Photon modal (720p, default High, `1.11.1-sarek`, `bcnCache=0`) | `9.43` | `7.97` | `104.0 / 107.7` | `215 ms` | `~2,820 / 40 / 38` | `100%` |
+| `v1_vulkan` | `-force-vulkan` + `maxDeviceMemory=4096` + `mailbox` | `0.00` | — | Deadlock | — | Black screen on first scene load | — |
+| `v3_540p` | Photon modal (`960×540`, default High) | `9.67` | `8.33` | `102.3 / 104.7` | `164 ms` | Proved default High is pass/barrier-bound | `100%` |
+| `v4_bcn_cache` | Photon modal (`bcnEmulationCache=1`, `cpuList=2..7`) | `9.72` | `8.90` | `101.9 / 105.3` | `177 ms` | `2,820 / 40 / 38` (`-7.5%` CPU, `-150 MB` VRAM) | `100%` |
+| `v5_dxvk26` / `v6_vkd3d` | `dxvk 2.6.1-gplasync` / `vkd3d 2.14.1` (fell back to D3D11) | `9.55`–`9.66` | `8.27`–`8.81` | `102.4 / 107.7` | `184–254 ms` | Same D3D11 Unity pass wall | `100%` |
+| `lobby_default` | 3D Airport Lobby (Gate 7, default High) | `8.78` | `8.74` | `114.0 / 115.5` | `119 ms` | `3,990 / 49 / 108` | `100%` |
+| `lobby_low` | Airport Lobby (**World Low**, **Shadows/AO Off/Low**) | `13.93` | `13.87` | `71.9 / 72.9` | `78 ms` | `2,754 / 47 / 104` (**+59% FPS**) | `100%` |
+| `lobby_render_low` | Airport Lobby + **Render Quality Low** (`v6_vkd3d`) | `37.32` | `31.59` | `24.7 / 37.6` | `223 ms` | `2,691 / 46 / 103` (**4.25× baseline**) | `86%` |
+| `lobby_render_low_perf_cores` | Airport Lobby + `peak_v4_bcn_cache.json` (`1.11.1-sarek` + `bcnCache=1`) | **`41.26`** | **`37.13`** | **`22.4 / 34.2`** | **`127 ms`** | `2,750 / 52 / 49` (**barriers halved, -800 MB RAM**) | **`79%`** |
+| `shore_gameplay` | **Shore Island** (`1280×720`, Low settings, `v4_bcn_cache`) | `21.15` | `17.64` | `41.9 / 71.7` | `276 ms` | `2,070 / 37 / 40` (`Thermal Status: 1`) | `87%` |
+| `shore_540p` | **Shore Island** (`960×540`, Low settings, [`peak_v7_540p.json`](configs/peak_v7_540p.json)) | **`23.18`** | **`21.79`** | **`41.6 / 51.8`** | **`83 ms`** | `2,460 / 37 / 40` (**+24% 1% low, 3.3× lower max spike, `Thermal Status: 0`**) | `98%` |
+
+### Key Bottleneck Findings
+- **In-game settings unlock 4.7× FPS:** At fresh-install defaults, Unity 6 URP submits **3,990 draw calls / 49 render passes / 108 barriers** per frame (`8.78 FPS`, `GPU: 100%`)—completely drowning PowerVR's tile-based GPU regardless of container settings. Dropping **World Quality → Low**, **Shadow Distance → Off/Low**, **Ambient Occlusion → Off**, **Texture Quality → Low/Medium**, and **Render Quality → Low** unlocked **`41.26 FPS`** in the lobby and **`23.18 FPS` (`21.79` 1% low)** on the heavy outdoor Shore.
+- **Container tuning cut barriers in half & stabilized spikes 3.3×:** Using `dxvk 1.11.1-sarek` + `bcnEmulationCache=1` halved Vulkan barriers (`103 → 49`) and cut peak GPU RAM by **800 MB** vs. `vkd3d` fallback. Dropping container resolution to **`960×540`** boosted Shore 1% lows by **+24%**, tightened `p95` frametime by **-20 ms**, cut worst spikes **3.3× (`276 → 83 ms`)**, and eliminated thermal throttling (`Thermal Status: 0`).
+- **Avoid on PEAK / PowerVR:** `-force-vulkan`, `maxDeviceMemory=4096` in `graphicsDriverConfig`, and `rendererPresentMode=mailbox` caused first-frame black-screen deadlocks; stick with **D3D11 (`dxvk 1.11.1-sarek`) + `rendererPresentMode=fifo` + `maxDeviceMemory=0`**.
+- **Offline mode note:** `steamType: "headless"` does not authenticate with Photon's live servers (`ReturnCode: 32755`); click **`PLAY OFFLINE`** for solo runs.
+
+### Recommended Config for PEAK
+- **Container JSON:** [`configs/peak_recommended_540p.json`](configs/peak_recommended_540p.json) (`960×540`, `dxvk 1.11.1-sarek`, `bcnEmulationCache=1`, `cpuList=2,3,4,5,6,7`, `FEXCore EXTREME`, `fifo`, `DXVK_HUD` disabled for clean play).
+- **Required In-Game Settings:** **World Quality = Low**, **Render Quality = Low**, **Shadow Distance = Off/Low**, **AO = Off**, **Texture Quality = Low/Medium**. *(Optional: toggle GameNative Quick Menu → Screen Effects → FSR for sharper 540p upscaling.)*
