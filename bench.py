@@ -53,6 +53,12 @@ KNOWN_GAMES = {
         "game_name": "Deep Rock Galactic",
         "default_config": ROOT / "configs" / "drg_baseline.json",
     },
+    "fvf": {
+        "app_id": 1785150,
+        "source": "STEAM",
+        "game_name": "Friends vs Friends",
+        "default_config": ROOT / "configs" / "fvf_baseline.json",
+    },
 }
 
 

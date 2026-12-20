@@ -188,3 +188,17 @@ Despite GameNative's `Unreliable` badge, Stardew Valley ran stably across title 
 1. **Container JSON:** [`configs/drg_recommended.json`](configs/drg_recommended.json) — `1280×720`, **`DXVK 1.11.1-sarek`**, PowerVR wrapper config (`exposedDeviceExtensions=all`, `bcnEmulationCache=1`), **`WINEDLLOVERRIDES=winegstreamer=d`**, **`FEXCore 2611-gn-13` (`EXTREME`)**, `cpuList=2,3,4,5,6,7`, **`rendererPresentMode=mailbox`**, exec args `-dx11 -disablemodding -nosplash`, `DXVK_HUD` disabled. *(Remember to verify **Edit container → Graphics → Renderer Present Mode → `mailbox`** if importing manually.)*
 2. **Required `Engine.ini`:** Copy [`configs/drg_Engine_hzb_perf.ini`](configs/drg_Engine_hzb_perf.ini) as `Engine.ini` into `Game Directory\FSD\Saved\Config\WindowsNoEditor\` via GameNative's **Options → Import Files** (enables `r.HZBOcclusion=2` and trims `VolumetricFog`, `AmbientOcclusionLevels`, `Shadow.MaxCSMResolution`, `ViewDistanceScale`).
 3. **Recommended In-Game Graphics Settings:** **Upscaling = AMD FSR 2 (Balanced)**, **Shadow Quality / Effects / Post Processing / Texture Resolution / AA Quality / Ragdoll Lifetime = Low**, **View Distance = Medium**, **Bloom = Off**.
+
+---
+
+## Friends vs Friends (`STEAM_1785150`) — Blocked by Android 17 `SIGSYS` in Proton EAC Runtime
+
+- **Status:** Blocked with Easy Anti-Cheat enabled on Android 17 (Pixel 10) due to an upstream GameNative `v1.4.2` bug — **not** an EAC rejection.
+- **Finding:** `EACLauncher.exe` initializes cleanly (`Launcher finished with: 301, 'Easy Anti-Cheat successfully loaded in-game'`), but GameNative's bundled `linuxfex-hybrid/fex-bionic/FEX` (used to run Proton EAC's x86_64 `wine64` runtime) is immediately killed by Android 17's seccomp sandbox with `Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 99` (`__NR_set_robust_list`).
+- Exported baseline & PowerVR configs are saved in [`configs/fvf_baseline.json`](configs/fvf_baseline.json) and [`configs/fvf_v1_powervr.json`](configs/fvf_v1_powervr.json) for retesting once upstream patches `fex-bionic/FEX`.
+
+---
+
+## Observed GameNative `v1.4.2` Upstream Bugs
+
+See **[`GAMENATIVE_BUGS.md`](GAMENATIVE_BUGS.md)** for a copy-paste-ready list of 7 verified GameNative `v1.4.2` / Pixel 10 bugs (with exact tombstones, `wine_debug.log` lines, reproduction steps, workarounds, and suggested upstream fixes) uncovered across Portal, PEAK, Stardew Valley, Deep Rock Galactic, and Friends vs Friends.
