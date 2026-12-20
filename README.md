@@ -72,3 +72,28 @@ python3 bench.py attach --game mygame --label boss_fight --duration 25
 ```bash
 python3 analyze.py compare
 ```
+
+---
+
+## Portal (`STEAM_400`) Benchmark Results & Recommended Config (Pixel 10)
+
+**Test Environment:** Google Pixel 10 (`frankel`, Tensor G5 — 2× LITTLE `cpu0–1` cap `207`, 5× MID `cpu2–6` cap `824`, 1× PRIME `cpu7` cap `1024`), PowerVR D-Series DXT-48-1536, Android 17, GameNative `v1.4.2` (`proton-11.0-3-arm64ec-2`, FEXCore `2611-gn-13`, `wrapper-gamenative`, `dxvk-async-1.10.3`).
+
+### Tested Config Progression
+| Run | Config | Map / Stress | Avg FPS | p95 ms | Max Spike | Slow Frames | Peak SoC |
+|---|---|---|---:|---:|---:|---:|---:|
+| `chamber00_baseline` | [`portal_live_baseline.json`](configs/portal_live_baseline.json) (`cpuList=0..7`, `fifo`, 720p) | `testchmb_a_00` | 60.00 | 24.08 | 35.26 ms | **2.85%** | 36.5°C |
+| `chamber00_v1_perf_cores` | [`portal_v1_perf_cores.json`](configs/portal_v1_perf_cores.json) (`cpuList=2..7`, BCn+async cache, 720p) | `testchmb_a_00` | 60.01 | 21.58 | 29.59 ms | **0.28%** | 33.9°C |
+| `escape02_v2_immediate` | [`portal_v2_uncapped.json`](configs/portal_v2_uncapped.json) (`presentMode=immediate`, `fifo`, 720p) | `escape_02` (`+mat_vsync 0 +fps_max 0`) | 60.00 | 20.63 | 49.79 ms | **0.31%** | 38.4°C |
+| `escape02_v2_mailbox` | [`portal_v2_uncapped.json`](configs/portal_v2_uncapped.json) (`rendererPresentMode=mailbox`, 720p) | `escape_02` (`+mat_vsync 0 +fps_max 0`) | 60.01 | 20.74 | **28.85 ms** | **0.27%** | 38.9°C |
+| `ch19_v4_1080p_120hz_msaa4` | [`portal_v4_1080p_hud_uncapped.json`](configs/portal_v4_1080p_hud_uncapped.json) (1080p, `mailbox`, `DXVK_HUD`) | `testchmb_a_15` (`+mat_antialias 4 +mat_forceaniso 16 +mat_hdr_level 2`, 120 Hz) | 59.99 | **20.29** | 31.20 ms | **0.14%** | 40.0°C |
+
+### Key Bottleneck Findings (Perfetto + `DXVK_HUD`)
+- **Primary stutter source fixed (`2.85% → 0.14%–0.28%` slow frames):** On the default GameNative preset (auto-matched to `Mali-G715` with `cpuList=0,1,2,3,4,5,6,7`), DXVK worker threads (`dxvk-submit`, `dxvk-cs`, `dxvk-queue`, `WSI swapchain q`) spilled **21%–31%** of their runtime onto the slow LITTLE cores (`cpu0–1`), causing `dxvk-queue` to spend ~47% of active time queued in `Runnable`. Pinning `cpuList` & `cpuListWoW64` to **`2,3,4,5,6,7`** dropped DXVK LITTLE-core residency to **`0.0%`**, cut DXVK CPU time by **16%–27%**, reduced overall CPU usage (`48.6% → 44.4%`), and ran **2.6°C cooler**.
+- **GPU headroom at 1080p:** `DXVK_HUD=fps,frametimes,gpuload` confirmed PowerVR DXT-48-1536 sat at only **64% GPU load** at `1920x1080` + 4× MSAA + 16× AF + HDR (`Thermal Status: 0`, `40.0°C` SoC).
+- **FIFO vs. Mailbox:** Switching `rendererPresentMode` to `mailbox` + `presentMode=immediate` + `disablePresentWait=1` cut worst-case frame spikes nearly in half (`49.8 ms → 28.9 ms`). GameNative's `PresentPacer-CP` thread (`sfCompatMode: true`) still paces final presentation to 60 Hz.
+- **GameNative `v1.4.2` import quirk:** GameNative's JSON importer ignores `rendererPresentMode` (leaving it on `fifo`). After importing manually, also set **Edit container → Graphics → Renderer Present Mode → `mailbox`** (or use `ui_config.py import`, which syncs it automatically).
+
+### Recommended Configs
+- **Best Overall (1080p, clean play):** [`configs/portal_v3_1080p_uncapped.json`](configs/portal_v3_1080p_uncapped.json) — identical to our best-performing `v4` run (`cpuList=2,3,4,5,6,7`, `1920x1080`, `mailbox` + `immediate`, `bcnEmulationCache=1`, `asyncCache=1`, `DXVK_CONFIG=d3d9.presentInterval=0;dxgi.syncInterval=0`), without the on-screen `DXVK_HUD` overlay.
+- **Best Battery / Cooler Alternative (720p):** [`configs/portal_v2_uncapped.json`](configs/portal_v2_uncapped.json) — same CPU/DXVK/PowerVR optimizations at `1280x720` for lower power draw and temps.
