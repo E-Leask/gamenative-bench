@@ -107,6 +107,12 @@ def apply_changes(base: Dict[str, Any], args: argparse.Namespace) -> Dict[str, A
     if args.fex_preset is not None:
         cfg["fexcorePreset"] = args.fex_preset
 
+    if args.fex_version is not None:
+        cfg["fexcoreVersion"] = args.fex_version
+
+    if args.gfx_driver_version is not None:
+        cfg["graphicsDriverVersion"] = args.gfx_driver_version
+
     if args.box64_preset is not None:
         cfg["box64Preset"] = args.box64_preset
 
@@ -185,6 +191,8 @@ def main() -> int:
     p.add_argument("--emulator", default=None, help="FEXCore or Box64")
     p.add_argument("--dxwrapper", default=None, help="dxvk, vkd3d, or wined3d")
     p.add_argument("--fex-preset", default=None, help="FEXCore preset (e.g. PERFORMANCE, FAST)")
+    p.add_argument("--fex-version", default=None, help="FEXCore version (e.g. 2611-gn-13)")
+    p.add_argument("--gfx-driver-version", default=None, help="Set graphicsDriverVersion (e.g. '' for System)")
     p.add_argument("--box64-preset", default=None, help="Box64 preset")
     p.add_argument("--exec-args", default=None, help="Set execArgs")
     p.add_argument("--renderer-present-mode", choices=["fifo", "mailbox"], default=None, help="Set GameNative rendererPresentMode (fifo=vsync, mailbox=uncapped)")

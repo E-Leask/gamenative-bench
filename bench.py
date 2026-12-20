@@ -47,6 +47,12 @@ KNOWN_GAMES = {
         "game_name": "Stardew Valley",
         "default_config": ROOT / "configs" / "stardew_baseline.json",
     },
+    "drg": {
+        "app_id": 548430,
+        "source": "STEAM",
+        "game_name": "Deep Rock Galactic",
+        "default_config": ROOT / "configs" / "drg_baseline.json",
+    },
 }
 
 
@@ -197,13 +203,14 @@ def capture_window(
 
     # Dump logcat
     adb.dump_logcat(serial, run_dir / "logcat.txt")
-    # Pull Unity Player.log from /sdcard/Download/ if present
-    for cand in (f"{run_dir.name.split('_')[2]}_player.log", "peak_player.log", "valheim_player.log"):
+    # Pull Unity/UE4 engine log from /sdcard/Download/ if present
+    for cand in (f"{run_dir.name.split('_')[2]}_player.log", "peak_player.log", "valheim_player.log", "drg_ue4.log"):
         remote_ulog = f"/sdcard/Download/{cand}"
         if adb.adb_shell(f"[ -f '{remote_ulog}' ] && echo YES || true", serial=serial).strip() == "YES":
-            if adb.pull_file(serial, remote_ulog, run_dir / "unity_player.log"):
-                meta["unity_log_pulled"] = remote_ulog
-                print(f"[capture] Pulled {cand} ({(run_dir / 'unity_player.log').stat().st_size / 1024:.1f} KiB)")
+            dst_name = "ue4.log" if cand.endswith("ue4.log") else "unity_player.log"
+            if adb.pull_file(serial, remote_ulog, run_dir / dst_name):
+                meta["engine_log_pulled"] = remote_ulog
+                print(f"[capture] Pulled {cand} ({(run_dir / dst_name).stat().st_size / 1024:.1f} KiB)")
                 break
     meta["resumed_activity_end"] = adb.get_resumed_activity(serial)
     return meta

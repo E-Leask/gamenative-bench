@@ -426,6 +426,7 @@ def synthesize_diagnosis(
             "gamenative", "wine", "fex", "box64", "hl2", "dxvk", "vkd3d",
             "wrapper", "xserver", "pulse", "glthread", "d3d", "steam", "proton",
             "peak", "valheim", "unity", "gfxdevice", "worker", "mono", "il2cpp", "rgx",
+            "stardew", "zfq", "fsd", "unreal", "rhi", "gamethread",
         )
         game_threads = [
             t for t in pf.get("top_threads", [])

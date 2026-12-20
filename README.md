@@ -148,3 +148,43 @@ Despite GameNative's `Unreliable` badge, Stardew Valley ran stably across title 
 ### Key Findings & Recommended Config
 - **Clear winner:** [`configs/stardew_v1_perf_cores.json`](configs/stardew_v1_perf_cores.json) — highest average FPS (**`59.00`**), highest 1% low (**`57.30`**), **-34% lower worst-case spike** (`116.4 → 77.4 ms`), **-25% fewer slow frames**, **-7.3% main-thread CPU**, and **-26% Zink queue CPU** (`Thermal Status: 0`, `~795 MB` GPU RAM).
 - **Keep `WINEDLLOVERRIDES=icu=n` + `mesa_glthread=true` + `fifo`:** Disabling `mesa_glthread` and switching to `mailbox`/`immediate` doubled max frame spikes (`77.4 → 155.9 ms`) and dropped 1% lows (`57.3 → 53.5 FPS`).
+
+---
+
+## Deep Rock Galactic (`STEAM_548430`) Crash Diagnosis, Benchmark Results & Recommended Config (Pixel 10)
+
+**Test Environment:** Google Pixel 10 (Tensor G5 / PowerVR DXT-48-1536), Android 17, GameNative `v1.4.2` (`proton-11.0-3-arm64ec-2`, FEXCore `2611-gn-13`, `wrapper-gamenative`, Unreal Engine 4 / `FSD-Win64-Shipping.exe`).
+
+### Three Root-Cause Fixes Required on Pixel 10 / PowerVR
+1. **100% reproducible crash loading into the Space Rig (`winegstreamer`):**
+   - Capturing `wine_debug.log` (via GameNative **Settings → Enable Wine Debug Logs**) caught the exact fatal abort on Space Rig load:
+     ```text
+     ** (wine): ERROR **: video meta uses 1008x800 instead of 1000x800
+     ```
+   - DRG plays a `1000×800` video on Space Rig monitors through `mfplat.dll → winegstreamer.dll`. H.264 pads non-mod16 widths to `1008×800`, triggering a fatal `g_error()` inside `winegstreamer`.
+   - **Fix:** Add **`WINEDLLOVERRIDES=winegstreamer=d`** to `envVars` (skips the monitor video cleanly with zero crashes).
+2. **Black tile/block screen corruption on upstream DXVK (`2.4.1-gplasync`):**
+   - Upstream `DXVK 2.4.1-gplasync` produced black horizontal tile artifacts across the viewport on PowerVR (`parse PVRIC info failed`) and higher Vulkan barrier counts (`192–198`).
+   - **Fix:** Use **`DXVK 1.11.1-sarek`** + PowerVR-matched `graphicsDriverConfig` (`exposedDeviceExtensions=all`, `adrenotoolsTurnip=0`, `presentMode=immediate`, `bcnEmulationCache=1`, stripping Mali/Turnip `TU_DEBUG` & `WRAPPER_MAX_IMAGE_COUNT=0`). Eliminated all artifacts and cut barriers by **-36%**.
+3. **~1 m object pop-in / invisible Space Rig props (PowerVR broken hardware occlusion queries):**
+   - PowerVR's Vulkan driver returns `0` / desynced results for UE4's default D3D11 hardware occlusion queries (`VK_QUERY_TYPE_OCCLUSION`), hiding every small prop/terminal/wall panel until the camera steps within ~1 m of its bounding box.
+   - Disabling occlusion entirely (`r.AllowOcclusionQueries=0`) fixed visibility 100% but **tripled draw calls** (`1,862 → 5,605`, dropping FPS to `14.11`).
+   - **Fix:** Force UE4's shader-based **Hierarchical Z-Buffer (HZB)** occlusion (`r.AllowOcclusionQueries=1` + **`r.HZBOcclusion=2`**) in `FSD/Saved/Config/WindowsNoEditor/Engine.ini` (via GameNative **Options → Import Files**). This completely bypasses PowerVR hardware occlusion queries, fixes all pop-in, and cuts draw calls by **-62%** (`5,605 → 2,142`) for a **2.13× FPS jump**. Adding `r.VolumetricFog=0`, `r.AmbientOcclusionLevels=0`, `r.Shadow.MaxCSMResolution=512`, and `r.ViewDistanceScale=0.7` cut render passes by another **-27%** (`81 → 59`) and broke the `33.3 ms` VSync cliff.
+
+### Tested Progression (Space Rig)
+| Run | Config / Scene | Avg FPS | 1% Low | p50 / p95 ms | Max Spike | Draw Calls / Passes | GPU Load | Visuals / Notes |
+|---|---|---:|---:|---|---:|---|---:|---|
+| `title_baseline` | [`drg_baseline.json`](configs/drg_baseline.json) (`Mali-G615` preset, `async-1.10.3`, `cpuList=0..7`) | `44.76` | — | `22.1 / —` | — | — | — | `ModioBackground` burned `43%` CPU; crashed on Space Rig (`winegstreamer`) |
+| `title_v1_fex_nomodio` | [`drg_v1_fex_nomodio.json`](configs/drg_v1_fex_nomodio.json) (`-dx11 -disablemodding`, `cpuList=2..7`, `FEXCore PERFORMANCE`) | `44.84` | — | `22.1 / —` | — | `77 / 45` | `92%` | Killed `ModioBackground` (`0%`), `0%` LITTLE spill, `-2.1°C` cooler; still hit `winegstreamer` crash |
+| `spacerig_v2` | [`drg_v2_dxvk24_stable.json`](configs/drg_v2_dxvk24_stable.json) (`DXVK 2.4.1-gplasync`, High/Ultra) | `22.46` | `22.07` | `43.7 / 47.1` | `82.4 ms` | `2,203 / 65` | `100%` | Heavy **black tile corruption** + **~1 m pop-in** |
+| `spacerig_v4` | [`drg_v4_sarek_nogst.json`](configs/drg_v4_sarek_nogst.json) (`1.11.1-sarek` + `winegstreamer=d`, High/Ultra) | `22.98` | `15.48` | `41.9 / 44.6` | `742 ms` | `1,862 / 69` | `100%` | **0 crashes**, **0 black tiles**, barriers `-36%`; still ~1 m pop-in |
+| `spacerig_v4_low` | `v4` + Low settings + `r.AllowOcclusionQueries=0` ([`drg_Engine.ini`](configs/drg_Engine.ini)) | `14.11` | `12.87` | `70.4 / 74.9` | `138.2 ms` | `5,605 / 149` | `95–100%` | **100% clean visuals**; draw calls 3× with occlusion off (+ thermal throttle) |
+| `spacerig_hzb` | `v4` + Low settings + **`r.HZBOcclusion=2`** ([`drg_Engine_hzb.ini`](configs/drg_Engine_hzb.ini), cabin view) | **`30.00`** | **`28.56`** | **`31.2 / 42.9`** | `126.9 ms` | **`2,142 / 59`** | `89–96%` | **+113% FPS (`2.13×`)**, `-62%` draw calls, zero pop-in, `0/622` SF missed |
+| `spacerig_hzb_walk` | `v4` + `r.HZBOcclusion=2` (active walk across open Space Rig + ladder) | `27.83` | `23.75` | `36.1 / 44.9` | `129.2 ms` | `894–2,263 / 50–82` | `86–98%` | Smooth full-distance rendering across entire bay (`0/578` SF missed) |
+| `spacerig_v5_fsr2_extreme` | [`drg_v5_fex_extreme.json`](configs/drg_v5_fex_extreme.json) (`FEXCore EXTREME`, **AMD FSR 2 Balanced**, Low Textures, **worst-case 3-story bay corner**) | `24.50` | `20.14` | `34.0 / 66.3` | `219.9 ms` | `3,289 / 81` | `86–91%` | Lower CPU (`82% → 65%`) & BIG temp (`59°C`), but `34.0 ms` hit `fifo` `66 ms` VSync cliff |
+| `spacerig_v6_mailbox` | [`drg_v6_extreme_mailbox.json`](configs/drg_v6_extreme_mailbox.json) (`mailbox` + [`drg_Engine_hzb_perf.ini`](configs/drg_Engine_hzb_perf.ini), **same worst-case corner**) | **`29.07`** | **`27.10`** | **`31.7 / 48.0`** | **`139.0 ms`** | `3,287 / 57–73` | `89–90%` | **`+34.6%` 1% low**, `-27.5%` p95, `0/618` SF missed, survived app-switch resume cleanly |
+
+### Recommended Config for Deep Rock Galactic
+1. **Container JSON:** [`configs/drg_recommended.json`](configs/drg_recommended.json) — `1280×720`, **`DXVK 1.11.1-sarek`**, PowerVR wrapper config (`exposedDeviceExtensions=all`, `bcnEmulationCache=1`), **`WINEDLLOVERRIDES=winegstreamer=d`**, **`FEXCore 2611-gn-13` (`EXTREME`)**, `cpuList=2,3,4,5,6,7`, **`rendererPresentMode=mailbox`**, exec args `-dx11 -disablemodding -nosplash`, `DXVK_HUD` disabled. *(Remember to verify **Edit container → Graphics → Renderer Present Mode → `mailbox`** if importing manually.)*
+2. **Required `Engine.ini`:** Copy [`configs/drg_Engine_hzb_perf.ini`](configs/drg_Engine_hzb_perf.ini) as `Engine.ini` into `Game Directory\FSD\Saved\Config\WindowsNoEditor\` via GameNative's **Options → Import Files** (enables `r.HZBOcclusion=2` and trims `VolumetricFog`, `AmbientOcclusionLevels`, `Shadow.MaxCSMResolution`, `ViewDistanceScale`).
+3. **Recommended In-Game Graphics Settings:** **Upscaling = AMD FSR 2 (Balanced)**, **Shadow Quality / Effects / Post Processing / Texture Resolution / AA Quality / Ragdoll Lifetime = Low**, **View Distance = Medium**, **Bloom = Off**.
