@@ -193,9 +193,9 @@ Despite GameNative's `Unreliable` badge, Stardew Valley ran stably across title 
 
 ## Friends vs Friends (`STEAM_1785150`) — Blocked by Android 17 `SIGSYS` in Proton EAC Runtime
 
-- **Status:** Blocked with Easy Anti-Cheat enabled on Android 17 (Pixel 10) due to an upstream GameNative `v1.4.2` bug — **not** an EAC rejection.
-- **Finding:** `EACLauncher.exe` initializes cleanly (`Launcher finished with: 301, 'Easy Anti-Cheat successfully loaded in-game'`), but GameNative's bundled `linuxfex-hybrid/fex-bionic/FEX` (used to run Proton EAC's x86_64 `wine64` runtime) is immediately killed by Android 17's seccomp sandbox with `Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 99` (`__NR_set_robust_list`).
-- Exported baseline & PowerVR configs are saved in [`configs/fvf_baseline.json`](configs/fvf_baseline.json) and [`configs/fvf_v1_powervr.json`](configs/fvf_v1_powervr.json) for retesting once upstream patches `fex-bionic/FEX`.
+- **Status:** **Blocked with Easy Anti-Cheat (EAC) enabled** on Pixel 10 / Android 17 (`GameNative v1.4.2`) — **not** an EAC rejection, but an upstream GameNative seccomp bug.
+- **Root Cause:** `EACLauncher.exe` initializes cleanly (`anticheatlauncher.log`: `Launcher finished with: 301, 'Easy Anti-Cheat successfully loaded in-game'`), then GameNative spawns `linuxfex-hybrid/fex-bionic/FEX` to run Proton EAC's x86_64 `wine64` runtime. Android 17's untrusted-app seccomp filter immediately kills `FEX` with `Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 99` (`__NR_set_robust_list`), leaving a black screen. See [`GAMENATIVE_BUGS.md` #1](GAMENATIVE_BUGS.md#1-proton-eac-linuxfex-hybridfex-bionicfex-killed-by-android-17-seccomp-on-arm64-syscall-99-set_robust_list) for the full tombstone and upstream fix.
+- **Secondary Baseline Issue:** Stock auto-matching assigns a `Mali-G57` preset ([`configs/fvf_baseline.json`](configs/fvf_baseline.json)) with `maxDeviceMemory=4096` and `dxvk async-1.10.3`. A PowerVR-ready config ([`configs/fvf_v1_powervr.json`](configs/fvf_v1_powervr.json): `maxDeviceMemory=0`, `dxvk 1.11.1-sarek`, `bcnEmulationCache=1`, `cpuList=2..7`) is saved in the repo for retesting once upstream patches `fex-bionic/FEX` (or if testing GameNative's built-in "Play without Anti-Cheat" mode).
 
 ---
 
