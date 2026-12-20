@@ -41,6 +41,12 @@ KNOWN_GAMES = {
         "game_name": "Valheim",
         "default_config": ROOT / "configs" / "valheim_baseline.json",
     },
+    "stardew": {
+        "app_id": 413150,
+        "source": "STEAM",
+        "game_name": "Stardew Valley",
+        "default_config": ROOT / "configs" / "stardew_baseline.json",
+    },
 }
 
 

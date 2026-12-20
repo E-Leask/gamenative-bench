@@ -129,3 +129,22 @@ python3 analyze.py compare
 ### Recommended Config for PEAK
 - **Container JSON:** [`configs/peak_recommended_720p.json`](configs/peak_recommended_720p.json) (`1280×720`, `dxvk 1.11.1-sarek`, `bcnEmulationCache=1`, `cpuList=2,3,4,5,6,7`, `FEXCore EXTREME`, `fifo`, `DXVK_HUD` disabled for clean play).
 - **Required In-Game Settings:** **World Quality = Low**, **Render Quality = Low**, **Shadow Distance = Off/Low**, **AO = Off**, **Texture Quality = Low/Medium**. *(Because Shore stability is strongly sensitive to battery/SoC thermals above ~40°C, active cooling or keeping battery temps down prevents `PRIME` clock throttling and cuts worst-case frame spikes by ~3×.)*
+
+---
+
+## Stardew Valley (`STEAM_413150`) Benchmark Results & Recommended Config (Pixel 10)
+
+**Test Environment:** Google Pixel 10 (Tensor G5 / PowerVR DXT-48-1536), Android 17, GameNative `v1.4.2` (`proton-11.0-3-arm64ec-2`, FEXCore `2611-gn-13`, `wrapper-gamenative`, `wined3d` + Zink OpenGL).
+
+Despite GameNative's `Unreliable` badge, Stardew Valley ran stably across title screen, real save loading (`Fall Tue 23`, rainy Pelican Town), audio, controls, and active gameplay with **zero crashes or visual glitches** once `WINEDLLOVERRIDES=icu=n` was in place.
+
+### Tested Config Progression (Rainy Pelican Town Save)
+| Run | Config | Avg FPS | 1% Low | p50 / p95 ms | Max Spike | Slow % | Main CPU | Zink `zfq0` | Peak SoC |
+|---|---|---:|---:|---|---:|---:|---:|---:|---:|
+| `farm_baseline` | [`stardew_baseline.json`](configs/stardew_baseline.json) (`Mali-G715` preset: `cpuList=1..7`, `FEXCore INTERMEDIATE`, `ahb`, `4096`, `bcnCache=0`) | `58.39` | `55.67` | `16.6 / 22.0` | `116.4 ms` | `1.55%` | `58.0%` | `12.7%` | `41.6°C` |
+| `farm_v1_perf_cores` | [`stardew_v1_perf_cores.json`](configs/stardew_v1_perf_cores.json) (`cpuList=2..7`, `FEXCore PERFORMANCE`, `bcnCache=1`, `resourceType=auto`, `maxDeviceMemory=0`, `mesa_glthread=true`, `fifo`) | **`59.00`** | **`57.30`** | `16.6 / 21.9` | **`77.4 ms`** | `1.17%` | `50.7%` | **`9.4%`** | `42.1°C` |
+| `farm_v2_mailbox_noglthread` | [`stardew_v2_mailbox_noglthread.json`](configs/stardew_v2_mailbox_noglthread.json) (`mailbox` + `presentMode=immediate` + `mesa_glthread=false`) | `58.50` | `53.52` | `16.7 / 21.2` | `155.9 ms` | `1.02%` | `48.1%` | `9.8%` | `41.7°C` |
+
+### Key Findings & Recommended Config
+- **Clear winner:** [`configs/stardew_v1_perf_cores.json`](configs/stardew_v1_perf_cores.json) — highest average FPS (**`59.00`**), highest 1% low (**`57.30`**), **-34% lower worst-case spike** (`116.4 → 77.4 ms`), **-25% fewer slow frames**, **-7.3% main-thread CPU**, and **-26% Zink queue CPU** (`Thermal Status: 0`, `~795 MB` GPU RAM).
+- **Keep `WINEDLLOVERRIDES=icu=n` + `mesa_glthread=true` + `fifo`:** Disabling `mesa_glthread` and switching to `mailbox`/`immediate` doubled max frame spikes (`77.4 → 155.9 ms`) and dropped 1% lows (`57.3 → 53.5 FPS`).
