@@ -191,11 +191,30 @@ Despite GameNative's `Unreliable` badge, Stardew Valley ran stably across title 
 
 ---
 
-## Friends vs Friends (`STEAM_1785150`) — Blocked by Android 17 `SIGSYS` in Proton EAC Runtime
+## Friends vs Friends (`STEAM_1785150`) Benchmark Results & Recommended Config (Pixel 10)
 
-- **Status:** **Blocked with Easy Anti-Cheat (EAC) enabled** on Pixel 10 / Android 17 (`GameNative v1.4.2`) — **not** an EAC rejection, but an upstream GameNative seccomp bug.
-- **Root Cause:** `EACLauncher.exe` initializes cleanly (`anticheatlauncher.log`: `Launcher finished with: 301, 'Easy Anti-Cheat successfully loaded in-game'`), then GameNative spawns `linuxfex-hybrid/fex-bionic/FEX` to run Proton EAC's x86_64 `wine64` runtime. Android 17's untrusted-app seccomp filter immediately kills `FEX` with `Fatal signal 31 (SIGSYS), code 1 (SYS_SECCOMP), syscall 99` (`__NR_set_robust_list`), leaving a black screen. See [`GAMENATIVE_BUGS.md` #1](GAMENATIVE_BUGS.md#1-proton-eac-linuxfex-hybridfex-bionicfex-killed-by-android-17-seccomp-on-arm64-syscall-99-set_robust_list) for the full tombstone and upstream fix.
-- **Secondary Baseline Issue:** Stock auto-matching assigns a `Mali-G57` preset ([`configs/fvf_baseline.json`](configs/fvf_baseline.json)) with `maxDeviceMemory=4096` and `dxvk async-1.10.3`. A PowerVR-ready config ([`configs/fvf_v1_powervr.json`](configs/fvf_v1_powervr.json): `maxDeviceMemory=0`, `dxvk 1.11.1-sarek`, `bcnEmulationCache=1`, `cpuList=2..7`) is saved in the repo for retesting once upstream patches `fex-bionic/FEX` (or if testing GameNative's built-in "Play without Anti-Cheat" mode).
+**Test Environment:** Google Pixel 10 (Tensor G5 / PowerVR DXT-48-1536), Android 17, GameNative `v1.4.2` (updated `2026-12-22` build — fixed the Android 17 `SIGSYS` syscall `99` EAC bug in `linuxfex-hybrid/fex-bionic/FEX`!), Unity + Easy Anti-Cheat (**EAC ON**).
+
+### Root-Cause Fixes Required on Pixel 10 / PowerVR
+1. **EAC `SIGSYS` syscall `99` crash (earlier `v1.4.2` build):** Fixed upstream in the Dec 22 `v1.4.2` update — `EACLauncher.exe` (`301`) and `linuxfex-hybrid/fex-bionic/FEX` now boot cleanly into online lobbies with Easy Anti-Cheat enabled.
+2. **Mali-G57 auto-match (`maxDeviceMemory=4096`) & OOM / intro cutscene black screen:** Stock baseline auto-matched `Mali-G57` (`maxDeviceMemory=4096`, `dxvk async-1.10.3`, `disableEpicOverlay: false`). After company logos, EOS's Chromium/CEF overlay triggered an Android `mem-pressure-event` OOM storm and intro video playback black-screened.
+   - **Fix:** **`maxDeviceMemory=0`** + **`DXVK 1.11.1-sarek`** + **`bcnEmulationCache=1`** + **`cpuList=2,3,4,5,6,7`** + **`disableEpicOverlay: true`** + **`WINEDLLOVERRIDES=winegstreamer=d`**. Boots cleanly with zero crashes across 8+ minute live sessions.
+3. **Pixel-fill-rate bottleneck (`19.3 FPS` at `100%` Render Scale) → `~2×` FPS:** Even on `Very Low` with only `680` draw calls, stylized fullscreen post-processing shaders pegged PowerVR at **`GPU: 89–100%`** (`49.6 ms` p50). Dropping in-game **Render Scale `100% → 70%`** (keeping `1280×720` container resolution so cards/HUD stay sharp) doubled lobby FPS to **`36–40 FPS`** and pushed 1v1/2v2 matches to **`44–54 FPS`**.
+4. **3v3 single-core combat dips → `+20–30%` FPS via `FEXCore EXTREME` + `mailbox`:** At `70%` Render Scale, live combat shifted to single-core CPU (`Friends vs Friends` main thread at `73.8%` wall on `PRIME`, `0.0%` LITTLE spill). Upgrading `FEXCore INTERMEDIATE → EXTREME` + `rendererPresentMode: fifo → mailbox` lifted sustained 3v3 FPS from **`26.4–35.9` → `33.6–38.4 FPS`** and cut 3v3 `p95` frame times by **`-25% to -30%`** (`44–62 ms → 33–43 ms`).
+
+### Tested Progression (EAC ON)
+| Run | Config / Scene | Avg / Steady FPS | 1% Low | p50 / p95 ms | Draw Calls / Passes | GPU / Notes |
+|---|---|---:|---:|---|---:|---|
+| `baseline` | [`fvf_baseline.json`](configs/fvf_baseline.json) (`Mali-G57`, `maxDeviceMemory=4096`, `disableEpicOverlay=false`) | Crash / OOM | — | — | — | Black screen after logos (`mem-pressure-event` OOM storm) |
+| `lobby_v2` | [`fvf_v2_noeos_nogst.json`](configs/fvf_v2_noeos_nogst.json) (`1.11.1-sarek`, `disableEpicOverlay=true`, `winegstreamer=d`, **Very Low, 100% Scale**) | `19.34` | `16.60` | `49.6 / 66.9` | `680 / 42` | `GPU: 89–100%`, `3.49 GB` VRAM, `0` crashes, `0` Vulkan errors |
+| `v2_70pct_session` | `v2` (`fifo`, `FEXCore INTERMEDIATE`) + **70% Render Scale** (8 min session) | **`36–40`** lobby / **`44–54`** 1v1–2v2 / `26–36` 3v3 | — | `17–35 / 25–62` | — | **`~2×` FPS jump** purely from `Render Scale 100% → 70%` |
+| `fvf_v3_real` (2v2 combat) | `v2` + **70% Render Scale** (Perfetto live 2v2 combat) | `34.12` (`35.91` med) | `20.01` | `24.8 / 51.4` | `276–435 / 41–42` | `0.0%` LITTLE spill; combat dips hit `GPU: 52%` / CPU main thread `73.8%` |
+| `fvf_v3_verified` (3v3 combat) | [`fvf_v3_extreme_mailbox.json`](configs/fvf_v3_extreme_mailbox.json) (**`FEXCore EXTREME` + `mailbox`** + **70% Render Scale**) | **`33.6–38.4`** 3v3 (`36.9–38.1` steady) | — | **`24.6–27.1 / 32.8–43.0`** | — | **`+20–30%` sustained 3v3 FPS**, **`-25–30%` tighter p95** |
+
+### Recommended Config for Friends vs Friends
+- **Container JSON:** [`configs/fvf_recommended.json`](configs/fvf_recommended.json) (`1280×720`, **`DXVK 1.11.1-sarek`**, PowerVR wrapper config with **`maxDeviceMemory=0`** & `bcnEmulationCache=1`, **`disableEpicOverlay: true`**, **`WINEDLLOVERRIDES=winegstreamer=d`**, **`FEXCore 2611-gn-13` (`EXTREME`)**, **`rendererPresentMode=mailbox`**, `cpuList=2,3,4,5,6,7`, **EAC ON**, `DXVK_HUD` disabled). *(Verify **Edit container → Graphics → Renderer Present Mode → `mailbox`** if importing manually.)*
+- **Recommended In-Game Settings:** Preset **Very Low**, **`720p`**, **Render Scale `70%`** *(or `60%` for extra 3v3 headroom)*.
+- **Known Input Quirk (Physical Mouse):** Physical mouse left-click works in UI menus (`WM_LBUTTONDOWN`) but is currently not detected for 3D FPS firing in-game (tracked in [`GAMENATIVE_BUGS.md`](GAMENATIVE_BUGS.md#9-physical-mouse-left-click-works-in-unity-ui-menus-but-is-dropped-in-3d-fps-gameplay-friends-vs-friends)).
 
 ---
 

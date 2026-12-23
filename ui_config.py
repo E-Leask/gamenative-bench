@@ -179,8 +179,18 @@ def scroll_sheet_to_text(serial: str, target_text: str, max_steps: int = 8, verb
 
 def _select_file_in_documentsui(serial: str, filename: str, verbose: bool = True) -> None:
     """Navigate Android DocumentsUI picker to `Download/<filename>` and select it."""
-    time.sleep(1.5)
+    # Wait up to ~8s for DocumentsUI picker to finish animating open
     root = dump_ui(serial)
+    for _ in range(6):
+        if (
+            find_nodes(root, text=filename)
+            or find_nodes(root, desc_contains="Show roots")
+            or find_nodes(root, desc_contains="Open navigation drawer")
+            or find_nodes(root, text="Recent files")
+        ):
+            break
+        time.sleep(1.2)
+        root = dump_ui(serial)
 
     # First check if the filename is already visible in the current DocumentsUI view
     node = find_nodes(root, text=filename)
@@ -200,14 +210,14 @@ def _select_file_in_documentsui(serial: str, filename: str, verbose: bool = True
             root = dump_ui(serial)
             if tap_first(serial, root, text="Download", wait=1.5):
                 root = dump_ui(serial)
-                for _ in range(4):
+                for _ in range(8):
                     node = find_nodes(root, text=filename)
                     if node:
                         if verbose:
                             print(f"[ui] Selecting {filename!r} from {model} -> Download")
                         tap(serial, center(node[0]["rect"]), wait=1.8)  # type: ignore
                         return
-                    swipe(serial, 540, 1750, 540, 650, ms=350, wait=0.8)
+                    swipe(serial, 540, 1850, 540, 650, ms=300, wait=0.7)
                     root = dump_ui(serial)
         elif tap_first(serial, root, text="Downloads", wait=1.5):
             root = dump_ui(serial)
@@ -333,11 +343,12 @@ def import_config(
     adb.adb_shell(f"rm -f '{remote_path}'", serial=serial, timeout=10.0)
     if not adb.push_file(serial, local_json, remote_path):
         raise RuntimeError(f"Failed to push {local_json} to {remote_path}")
-    # Trigger modern Android MediaStore scan on canonical /storage/emulated/0 path so DocumentsUI sees it immediately
+    # Refresh mtime and trigger modern Android MediaStore scan so DocumentsUI sees it immediately at top
     canonical = f"/storage/emulated/0/Download/{remote_name}"
     adb.adb_shell(
-        f"content call --uri content://media --method scan_file --arg '{canonical}' >/dev/null 2>&1 || "
-        f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{canonical} >/dev/null 2>&1 || true",
+        f"touch '{remote_path}' && "
+        f"(content call --uri content://media --method scan_file --arg '{canonical}' >/dev/null 2>&1 || "
+        f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{canonical} >/dev/null 2>&1 || true)",
         serial=serial,
         timeout=10.0,
     )

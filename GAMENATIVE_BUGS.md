@@ -6,9 +6,10 @@ Each entry below includes exact logs/tombstones, reproduction steps, workarounds
 
 ---
 
-## 1. Proton EAC (`linuxfex-hybrid/fex-bionic/FEX`) killed by Android 17 seccomp on ARM64 syscall `99` (`set_robust_list`)
+## 1. [FIXED in Dec 22 `v1.4.2` build] Proton EAC (`linuxfex-hybrid/fex-bionic/FEX`) killed by Android 17 seccomp on ARM64 syscall `99` (`set_robust_list`)
 
-- **Severity:** High — blocks Proton Easy Anti-Cheat games on Android 17 / Pixel 10 *even after EAC initialization succeeds*.
+- **Status:** **Fixed** in the updated GameNative `v1.4.2` build (`lastUpdateTime: 2026-12-22`); Friends vs Friends now boots cleanly past EAC into online lobbies & 3v3 bot matches on Android 17 / Pixel 10. Kept below for historical reference.
+- **Severity:** High — blocked Proton Easy Anti-Cheat games on Android 17 / Pixel 10 *even after EAC initialization succeeded*.
 - **Tested Game:** Friends vs Friends (`STEAM_1785150`, Unity + EAC with official Steam Deck / Proton EAC support).
 - **What Happens:**
   1. Launch game with **Enable Anti-Cheat = ON** (and PowerVR-safe `maxDeviceMemory=0`, `DXVK 1.11.1-sarek`).
@@ -100,3 +101,26 @@ Each entry below includes exact logs/tombstones, reproduction steps, workarounds
 - **Severity:** Low (UX / troubleshooting friction)
 - **Evidence:** Triggering **Options → Diagnostic Run** sets `WRAPPER_DIAG=1`, `WRAPPER_LOG_LEVEL=info`, `DXVK_LOG_LEVEL=info`, and `WINEDEBUG=+vulkan`, but does **not** set `captureLogs = true`, leaving `/sdcard/Android/data/app.gamenative/files/wine_logs/` completely empty. Users must separately scroll to the bottom of global **Settings** and toggle **Enable Wine Debug Logs** ON to get `wine_debug.log`.
 - **Suggested Upstream Fix:** Automatically enable `captureLogs = true` whenever **Diagnostic Run** is triggered so `wine_logs/debug_run_<appId>.log` is always captured without requiring global debug logging to be toggled on and back off.
+
+---
+
+## 8. Busy-spinning Java thread (`pool-8-thread-1`) pegs `PRIME` core at 100% during `linuxfex-hybrid` EAC sessions
+
+- **Severity:** Medium — steals the entire `PRIME` (`cpu7`) core from the game and triggers `Thermal Status: 1` (`51.1°C` SoC).
+- **Tested Game:** Friends vs Friends (`STEAM_1785150`, GameNative `v1.4.2` Dec 22 build, EAC ON).
+- **Evidence (Perfetto `trace.pftrace`, `20261223_025543_fvf_lobby_v2`):**
+  - Thread `pool-8-thread-1` (`tid 4053`) ran for **`11,349.6 ms` with `0.0 ms` sleep**, pinned **`100.0%` on `PRIME (cpu7)`** (`78.5%` of total trace wall time).
+  - Forced `Friends vs Friends` main thread (`0.0%` PRIME), `dxvk-cs` (`0.3%` PRIME), and `UnityGfxDeviceW` (`0.3%` PRIME) completely off the PRIME core and drove `soc_therm` to `51.1°C` (`Thermal Status: 1`).
+  - Did not reproduce in every launch (absent in a later 2v2 trace where `Friends vs Friends` held `71.6%` PRIME), suggesting a race condition / busy-wait loop in a background executor thread.
+
+---
+
+## 9. Physical mouse left-click works in Unity UI menus but is dropped in 3D FPS gameplay (Friends vs Friends)
+
+- **Severity:** Medium–High — prevents playing Unity FPS games with a physical/Bluetooth mouse even when aiming and menu clicks work.
+- **Tested Game:** Friends vs Friends (`STEAM_1785150`, Unity New Input System, `linuxfex-hybrid` EAC ON).
+- **What Happens:**
+  - Using a physical mouse with Android Pointer Capture active, cursor movement and **left-clicking in all UI menus** work normally, and Primary Fire is confirmed bound to Left Click.
+  - Inside a 3D match, **left-clicking does not fire**.
+- **Ruled Out:** `Mouse Warp Override` (`Disable`, `Enable`, and `Force`), `Shooter Mode` (`On` and `Off`), and disabling all 3 virtual controller APIs (`Use SDL API = Off`, `Enable XInput API = Off`, `Enable DirectInput API = Off`) had no effect.
+- **Likely Cause:** UI menus consume standard Win32 `WM_LBUTTONDOWN`, while Unity's 3D `InputSystem` consumes raw mouse button events (`WM_INPUT` / `RI_MOUSE_LEFT_BUTTON_DOWN`) which GameNative's external mouse capture / `linuxfex-hybrid` Wine path drops.
