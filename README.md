@@ -15,6 +15,27 @@ Recreates an iterative **profile → diagnose → tweak config → re-benchmark*
 3. **Spark-style bottleneck analyzer (`analyze.py`)** — Queries `trace.pftrace` with Perfetto's `trace_processor_shell` (SQL) to pinpoint single-core caps, LITTLE-core spill, DXVK/swapchain runqueue contention, background CPU hogs, thermal throttling, and Vulkan/FEX/Wine errors — plus `analyze.py compare` side-by-side tables.
 4. **Validated config generator (`config_gen.py`)** — Generates clean diffed GameNative container JSON variants (syncing top-level keys, `extraData`, `envVars`, `graphicsDriverConfig`, and `dxwrapperConfig`).
 
+## Repository Layout & Benchmark Harness
+
+The benchmark harness is self-contained in this repository (Python 3 standard library + ADB + Perfetto):
+
+| Path | Role in the Harness |
+|---|---|
+| [`bench.py`](bench.py) | Main CLI runner (`run`, `attach`, `sweep`): thermal cooldown gate, game launch via `app.gamenative.LAUNCH_GAME`, dynamic warmup, timed capture window, and auto-analysis |
+| [`lib_adb.py`](lib_adb.py) | ADB helpers: Perfetto trace runner (`perfetto --txt -c -`), SurfaceFlinger `--latency`/`--timestats` (with Android 17 `RequestedLayerState` unwrapping), thermal/battery polling, PowerControl JSONL pull, and pure-Python PNG diffing (`BLACK_SCREEN` / `FROZEN_OR_STATIC`) |
+| [`analyze.py`](analyze.py) | Spark-style Perfetto bottleneck analyzer: queries `trace.pftrace` via `bin/trace_processor_shell` (SQL) for top threads, LITTLE (`cpu0–1`) / MID (`cpu2–6`) / PRIME (`cpu7`) residency, Runnable contention, GPU counters, logs, and `analyze.py compare` side-by-side tables |
+| [`ui_config.py`](ui_config.py) | Hands-free `uiautomator` XML automation to import/export GameNative container JSONs and sync `Renderer Present Mode` on stock non-root APKs |
+| [`config_gen.py`](config_gen.py) | Generates validated diffed GameNative container JSON variants (`--cpu-list`, `--gfx-set`, `--dxvk-set`, `--fex-version`, `--renderer-present-mode`, etc.) |
+| [`setup.sh`](setup.sh) | Downloads and extracts the ARM64 Perfetto `trace_processor_shell` binary into `bin/` |
+| [`configs/`](configs/) | Exported baseline, intermediate A/B, and clean recommended container JSONs (plus UE4 `Engine.ini` overrides for Deep Rock Galactic) |
+| [`GAMENATIVE_BUGS.md`](GAMENATIVE_BUGS.md) | Copy-paste-ready list of verified GameNative `v1.4.2` / Pixel 10 bugs, tombstones, logs, and workarounds |
+| `bin/`, `runs/` *(gitignored)* | Local `trace_processor_shell` binary and raw per-run outputs (`trace.pftrace`, screenshots, `logcat.txt`, `powercontrol_metrics.jsonl`, `report.md`) |
+
+### Capture Flow
+```text
+config_gen.py -> ui_config.py (import) -> bench.py (launch/attach + Perfetto + PowerControl + SF + PNGs) -> analyze.py (SQL report + verdict) -> iterate
+```
+
 ## Prerequisites
 - Python 3.10+ (standard library only — zero `pip` packages required)
 - `adb` connected to your Android device (`adb devices`)

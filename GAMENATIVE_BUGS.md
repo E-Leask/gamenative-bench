@@ -122,5 +122,5 @@ Each entry below includes exact logs/tombstones, reproduction steps, workarounds
 - **What Happens:**
   - Using a physical mouse with Android Pointer Capture active, cursor movement and **left-clicking in all UI menus** work normally, and Primary Fire is confirmed bound to Left Click.
   - Inside a 3D match, **left-clicking does not fire**.
-- **Ruled Out:** `Mouse Warp Override` (`Disable`, `Enable`, and `Force`), `Shooter Mode` (`On` and `Off`), and disabling all 3 virtual controller APIs (`Use SDL API = Off`, `Enable XInput API = Off`, `Enable DirectInput API = Off`) had no effect.
+- **Ruled Out:** `Mouse Warp Override` (`Disable`, `Enable`, and `Force`), `Shooter Mode` (`On` and `Off`), disabling all 3 virtual controller APIs (`Use SDL API = Off`, `Enable XInput API = Off`, `Enable DirectInput API = Off`), and `Win Components → DirectInput 8 = Native (Windows)` had no effect.
 - **Likely Cause:** UI menus consume standard Win32 `WM_LBUTTONDOWN`, while Unity's 3D `InputSystem` consumes raw mouse button events (`WM_INPUT` / `RI_MOUSE_LEFT_BUTTON_DOWN`) which GameNative's external mouse capture / `linuxfex-hybrid` Wine path drops.
