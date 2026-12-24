@@ -208,13 +208,21 @@ def _select_file_in_documentsui(serial: str, filename: str, verbose: bool = True
         model = adb.adb_shell("getprop ro.product.model", serial=serial).strip()
         if model and tap_first(serial, root, text=model, wait=1.5):
             root = dump_ui(serial)
-            if tap_first(serial, root, text="Download", wait=1.5):
+            dl_rows = [
+                n for n in find_nodes(root, text="Download")
+                if n["rect"] and n["rect"][1] > 350
+            ]
+            if dl_rows:
+                tap(serial, center(dl_rows[0]["rect"]), wait=1.5)  # type: ignore
                 root = dump_ui(serial)
+                # Prefer Download/GameNative subfolder (clean & fast, avoids scrolling past 100+ Download files)
+                if tap_first(serial, root, text="GameNative", wait=1.5):
+                    root = dump_ui(serial)
                 for _ in range(8):
                     node = find_nodes(root, text=filename)
                     if node:
                         if verbose:
-                            print(f"[ui] Selecting {filename!r} from {model} -> Download")
+                            print(f"[ui] Selecting {filename!r} from {model} -> Download/GameNative")
                         tap(serial, center(node[0]["rect"]), wait=1.8)  # type: ignore
                         return
                     swipe(serial, 540, 1850, 540, 650, ms=300, wait=0.7)
@@ -290,33 +298,45 @@ def set_renderer_present_mode(
         raise RuntimeError("Could not find 'Edit container' in Options sheet")
 
     root = dump_ui(serial)
-    if not tap_first(serial, root, text="Graphics", wait=1.5):
-        raise RuntimeError("Could not find 'Graphics' tab in Edit container")
+    if not (tap_first(serial, root, desc_contains="Graphics", wait=1.5) or tap_first(serial, root, text="Graphics", wait=1.5)):
+        raise RuntimeError("Could not find 'Graphics' tab/sidebar icon in Edit container")
 
-    root = dump_ui(serial)
-    if not tap_first(serial, root, text="Renderer Present Mode", wait=1.2):
+    # Scroll content area if Renderer Present Mode is below the fold
+    for _ in range(6):
+        root = dump_ui(serial)
+        hits = find_nodes(root, text="Renderer Present Mode")
+        if hits:
+            lbl = hits[0]
+            tap(serial, (600, (lbl["rect"][1] + lbl["rect"][3]) // 2), wait=1.4)
+            break
+        swipe(serial, 600, 1800, 600, 950, ms=350, wait=0.7)
+    else:
         raise RuntimeError("Could not find 'Renderer Present Mode' in Graphics tab")
 
     root = dump_ui(serial)
-    if not tap_first(serial, root, text=mode, wait=1.2):
+    if not tap_first(serial, root, text=mode, wait=1.4):
         raise RuntimeError(f"Could not select Renderer Present Mode {mode!r}")
 
-    # Tap Save icon button (top-right button in CenterAlignedTopAppBar)
+    # Tap Save button (new Dec 22 UI uses bottom 'Save *' / 'Save'; older UI used top-right icon button)
     root = dump_ui(serial)
-    save_btns = [
-        n
-        for n in root.iter("node")
-        if n.attrib.get("class") == "android.widget.Button"
-        and n.attrib.get("clickable") == "true"
-        and parse_bounds(n.attrib.get("bounds", "")) is not None
-        and parse_bounds(n.attrib.get("bounds", ""))[0] > 800  # type: ignore
-        and parse_bounds(n.attrib.get("bounds", ""))[1] < 350  # type: ignore
-    ]
-    if not save_btns:
-        raise RuntimeError("Could not locate Save button in Edit container top bar")
-    rect = parse_bounds(save_btns[0].attrib["bounds"])
-    assert rect is not None
-    tap(serial, center(rect), wait=1.8)
+    save_hits = find_nodes(root, text_contains="Save")
+    if save_hits:
+        tap(serial, center(save_hits[-1]["rect"]), wait=1.8)
+    else:
+        save_btns = [
+            n
+            for n in root.iter("node")
+            if n.attrib.get("class") == "android.widget.Button"
+            and n.attrib.get("clickable") == "true"
+            and parse_bounds(n.attrib.get("bounds", "")) is not None
+            and parse_bounds(n.attrib.get("bounds", ""))[0] > 800  # type: ignore
+            and parse_bounds(n.attrib.get("bounds", ""))[1] < 350  # type: ignore
+        ]
+        if not save_btns:
+            raise RuntimeError("Could not locate Save button in Edit container")
+        rect = parse_bounds(save_btns[0].attrib["bounds"])
+        assert rect is not None
+        tap(serial, center(rect), wait=1.8)
     if verbose:
         print(f"[ui] Saved Renderer Present Mode = {mode!r} for {game_name}")
 
@@ -335,16 +355,17 @@ def import_config(
     cfg_data = json.loads(local_json.read_text(encoding="utf-8"))
     desired_present_mode = cfg_data.get("rendererPresentMode")
 
-    # Always push to a fixed top-sorted filename so DocumentsUI finds it immediately without clutter
+    # Push into Download/GameNative so DocumentsUI sees it immediately without scrolling past user Downloads
     remote_name = "_gn_bench_import.json"
-    remote_path = f"/sdcard/Download/{remote_name}"
+    remote_dir = "/sdcard/Download/GameNative"
+    remote_path = f"{remote_dir}/{remote_name}"
     if verbose:
         print(f"[ui] Pushing {local_json.name} -> {remote_path}")
-    adb.adb_shell(f"rm -f '{remote_path}'", serial=serial, timeout=10.0)
+    adb.adb_shell(f"mkdir -p '{remote_dir}' && rm -f '{remote_path}'", serial=serial, timeout=10.0)
     if not adb.push_file(serial, local_json, remote_path):
         raise RuntimeError(f"Failed to push {local_json} to {remote_path}")
-    # Refresh mtime and trigger modern Android MediaStore scan so DocumentsUI sees it immediately at top
-    canonical = f"/storage/emulated/0/Download/{remote_name}"
+    # Refresh mtime and trigger modern Android MediaStore scan so DocumentsUI sees it immediately
+    canonical = f"/storage/emulated/0/Download/GameNative/{remote_name}"
     adb.adb_shell(
         f"touch '{remote_path}' && "
         f"(content call --uri content://media --method scan_file --arg '{canonical}' >/dev/null 2>&1 || "

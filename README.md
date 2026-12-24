@@ -239,6 +239,41 @@ Despite GameNative's `Unreliable` badge, Stardew Valley ran stably across title 
 
 ---
 
+## Counter-Strike 2 (`STEAM_730`) Investigation & Results (Pixel 10 — Experimental / Unplayable)
+
+**Test Environment:** Google Pixel 10 (Tensor G5 / PowerVR DXT-48-1536), Android 17, GameNative `v1.4.2` (`proton-11.0-3-arm64ec-2`, FEXCore `2611-gn-13`, `wrapper-gamenative`, Source 2 / `game/bin/win64/cs2.exe` installed on external USB storage).
+
+**Verdict:** **Experimental / Unplayable on current Pixel 10 PowerVR drivers** due to two upstream blockers:
+1. **PowerVR DXT-48-1536 Vulkan driver shader bug on Source 2 dynamic props:** Both D3D11 (`DXVK 2.6.1-gplasync`) and native Vulkan (`-vulkan`, zero DXVK) render **all non-lightmapped dynamic objects** (player agents, weapons, ground cables, grass, debris props) pure `#000000` (animated silhouettes with crisp depth, broken fragment lighting), while static lightmapped map geometry renders cleanly. Native `-vulkan` showed even more black objects than DXVK, confirming an upstream PowerVR Vulkan driver issue rather than DXVK translation.
+2. **VAC + CPU ceiling:** Windows `cs2.exe` under Wine/Proton is blocked from official VAC-secured Valve Matchmaking servers (offline Practice / LAN / `-insecure` servers only), and 10-player local Dust2 Practice (9 local bots) is CPU-bound at `~9–13 FPS` (`~17–20 FPS` on a smaller 1-bot map; `25.3 FPS` on the 3D main-menu diorama).
+
+### Key Fixes Discovered During A/B Testing (`v1`–`v9`)
+1. **Baseline Mali-G57 mis-match (`wined3d`, `adrenotoolsTurnip=1`, `maxDeviceMemory=4096`, `\u200b-joy` zero-width space in `execArgs`):** Replaced with PowerVR wrapper config + `DXVK`.
+2. **Pitch-black 3D world on `DXVK 1.11.1-sarek` (`v1`/`v3`):** Upgrading to **`DXVK 2.6.1-gplasync`** (`v4`–`v8`) restored full 3D map rendering (both main-menu diorama and Dust2). Switching BCn emulation to `software` (`v3`) did not fix textures and dropped in-match FPS to `8–10 FPS`.
+3. **`32×32` black map-tile regression (`v5`):** Caused by in-game **`High Dynamic Range = Performance`** (`R11G11B10F` `NaN` propagation) + **FSR**. Restoring **`HDR = Quality` + `FSR = Disabled`** (`v6`) completely restored textured map geometry.
+4. **Giant black sky / muzzle-flash bloom blobs (`v6`):** Adding **`d3d11.enableRtOutputNanFixup=True`** in `DXVK_CONFIG` (`v7`–`v8`) eliminated the HDR bloom `NaN` blobs completely.
+5. **Android RAM exhaustion / LMK kills (`MemAvailable: 200 MB`):** With `maxDeviceMemory=0`, CS2's GPU memory grew to `3.2–4.1 GB`, causing Android's low-memory killer to terminate GameNative on app-switch. Setting **`maxDeviceMemory=2048`** (`v8`) lifted `MemAvailable` **3.5× (`200 MB → 702 MB`)**, keeping CS2 alive across app-switches.
+6. **12-thread CPU starvation on `dxvk-cs` (`v5`):** Passing **`-threads 4`** cut `GlobPool` workers from `6 → 3` and cut `dxvk-cs` runnable wait time by **-94%** (`6,704 ms → 391 ms`).
+
+### Tested Progression (`v1`–`v9`)
+| Run | Config / Scene | FPS (Avg / Med) | p50 / p95 ms | GPU Mem / `MemAvailable` | Visuals / Notes |
+|---|---|---:|---|---|---|
+| `baseline` | [`cs2_baseline.json`](configs/cs2_baseline.json) (`Mali-G57`, `wined3d`, `adrenotoolsTurnip=1`, `maxDeviceMemory=4096`) | — | — | — | Broken auto-match (`\u200b-joy` execArgs, `wined3d`) |
+| `v1_dxvk` | [`cs2_v1_powervr_dxvk.json`](configs/cs2_v1_powervr_dxvk.json) (`DXVK 1.11.1-sarek`, `bcnEmulation=auto, compute`) | `44.7` menu | `16.7 / 27.9` | `3.43 GB` peak | 2D UI crisp; 3D viewport broken/black (`Dispatch: 0`, `dxvk-shader 47.2%`) |
+| `v2_vulkan` | [`cs2_v2_vulkan.json`](configs/cs2_v2_vulkan.json) (`-vulkan`, `maxDeviceMemory=0`) | `25–35` menu | `31–35 / 47–86` | **`4.13 GB`** peak | Crashed loading Practice (`VKRenderThread 77.9%` PRIME, **`BIG: 96°C`**) |
+| `v3_bcn_sw` | [`cs2_v3_bcn_software.json`](configs/cs2_v3_bcn_software.json) (`DXVK 1.11.1-sarek`, `bcnEmulation=full, software`) | `6.8–10` Dust2 | `96–117 / 141–231` | `2.37 GB` heap | Ruled out BCn compute: entire 3D Dust2 world still pitch black, 2D HUD crisp |
+| `v4_dxvk26` | [`cs2_v4_dxvk26.json`](configs/cs2_v4_dxvk26.json) (**`DXVK 2.6.1-gplasync`**, default video, 10-bot Dust2) | `9–13` Dust2 | `80–100 / 106–159` | `~3.5 GB` | **Map rendered!** Only characters & weapons black; `0` PVRIC errors |
+| `v5_dxvk26_low` | [`cs2_v5_dxvk26_perf.json`](configs/cs2_v5_dxvk26_perf.json) (`FEXCore EXTREME`, `mailbox`, **Low + HDR Perf + FSR**, 10-bot Dust2) | `9.38` (`9.64` med) | `104.0 / 166.9` | `3.98 GB` peak | Regression: `32×32` black `NaN` sky/map tiles (`HDR=Perf`/FSR); `dxvk-cs` starved (`6.7s` runnable) |
+| `v6_threads` | [`cs2_v6_dxvk26_threads.json`](configs/cs2_v6_dxvk26_threads.json) (`-threads 4`, `HDR=Quality`, `FSR=Off`, small 1-bot map) | `16–20` (1-bot) / `19.0` preview | `49–58 / 79–101` | `2.30 GB` heap | **Map 100% textured again!** Black bloom blob near sun/muzzle flash; `GPU: 99%` *(note: smaller 1-bot map)* |
+| `v7_nanfix_540p` | [`cs2_v7_nanfix_540p.json`](configs/cs2_v7_nanfix_540p.json) (`960×540`, **`d3d11.enableRtOutputNanFixup=True`**) | `23.72` diorama / `16.5–19.4` 1-bot | `41.8 / 43.5` | `3.21 GB` / **`200 MB` free** | **Sky bloom blobs fixed!** 3D main-menu map colored; dynamic props/agent black; 540p gave no in-match FPS gain over 720p |
+| `v8_2gb` | [`cs2_v8_gpl_off_bcnfull_2gb.json`](configs/cs2_v8_gpl_off_bcnfull_2gb.json) (**`maxDeviceMemory=2048`**, `bcnEmulation=full, compute`, `GPL=False`) | **`25.33`** (`26.51` med) diorama | **`37.6 / 39.6`** | `3.54 GB` / **`702 MB` free** | **`3.5×` more free RAM** (survived app-switch); agent/gun/cable/grass still `#000000` |
+| `v9_vulkan_2gb` | [`cs2_v9_vulkan_2gb.json`](configs/cs2_v9_vulkan_2gb.json) (`-vulkan` + `maxDeviceMemory=2048`, diorama) | `23.3–25.6` diorama | `37–47 / 65–76` | — | **Even more black objects** than DXVK → proves upstream PowerVR Vulkan driver bug |
+
+### Best Experimental Config for Counter-Strike 2
+- **Container JSON:** [`configs/cs2_experimental.json`](configs/cs2_experimental.json) — `1280×720`, **`DXVK 2.6.1-gplasync`**, **`maxDeviceMemory=2048`**, `bcnEmulation=full, compute` (`bcnEmulationCache=1`), **`FEXCore 2611-gn-13` (`EXTREME`)**, **`rendererPresentMode=mailbox`**, `fasterExternalLoading: true`, `cpuList=2,3,4,5,6,7`, `execArgs: "-novid -threads 4"`, `DXVK_CONFIG=dxvk.numCompilerThreads=2;dxvk.enableGraphicsPipelineLibrary=False;d3d11.invariantPosition=True;d3d11.enableRtOutputNanFixup=True`, `DXVK_HUD` disabled. *(Requires external storage `drives` path matching your install, plus in-game **High Dynamic Range = Quality**, **FSR = Disabled**, other Advanced Video settings **Low / None / Disabled**.)*
+
+---
+
 ## Observed GameNative `v1.4.2` Upstream Bugs
 
-See **[`GAMENATIVE_BUGS.md`](GAMENATIVE_BUGS.md)** for a copy-paste-ready list of 7 verified GameNative `v1.4.2` / Pixel 10 bugs (with exact tombstones, `wine_debug.log` lines, reproduction steps, workarounds, and suggested upstream fixes) uncovered across Portal, PEAK, Stardew Valley, Deep Rock Galactic, and Friends vs Friends.
+See **[`GAMENATIVE_BUGS.md`](GAMENATIVE_BUGS.md)** for a copy-paste-ready list of verified GameNative `v1.4.2` / Pixel 10 bugs (with exact tombstones, `wine_debug.log` lines, reproduction steps, workarounds, and suggested upstream fixes) uncovered across Portal, PEAK, Stardew Valley, Deep Rock Galactic, Friends vs Friends, and Counter-Strike 2.

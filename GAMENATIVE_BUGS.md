@@ -58,6 +58,7 @@ Each entry below includes exact logs/tombstones, reproduction steps, workarounds
   - **Stardew Valley (`STEAM_413150`)** → matched `Mali-G715` (`cpuList=1..7`, `maxDeviceMemory=4096`, `resourceType=ahb`, `bcnEmulationCache=0`).
   - **Deep Rock Galactic (`STEAM_548430`)** → matched `Mali-G615 MC6` with mismatched `"emulator": "Box64"` alongside `"wineVersion": "proton-11.0-3-arm64ec-2"`, stale `"fexcoreVersion": "2603"`, `"graphicsDriverVersion": "25.1.0"`, `TU_DEBUG=noconform`, `WRAPPER_MAX_IMAGE_COUNT=0`, `dxvk async-1.10.3`, `cpuList=0..7`.
   - **Friends vs Friends (`STEAM_1785150`)** → matched `Mali-G57` with **`maxDeviceMemory=4096`** (known frame-1 black-screen deadlock on PowerVR DXT-48-1536 with `Vidmem heap: 0 MB`), `dxvk async-1.10.3`, `cpuList=0..7`.
+  - **Counter-Strike 2 (`STEAM_730`)** → matched `Mali-G57 MC2` with **`dxwrapper: wined3d`**, `adrenotoolsTurnip=1`, `maxDeviceMemory=4096`, `transcoder=cpu`, `bcnEmulationCache=0`, `cpuList=0..7`, older `fexcoreVersion=2610-gn-5` / `proton-11.0-2-arm64ec-13`, and a stray zero-width space `\u200b-joy +joy_gyro 1` in `execArgs`.
   - Only **PEAK (`STEAM_3527290`)** matched the actual `PowerVR C-Series CXTP-48-1536` device profile.
 - **Suggested Upstream Fix:**
   1. Improve GPU-family matching so Pixel 10 (`PowerVR D-Series DXT-48-1536`) does not fall back to Mali/Turnip presets.
@@ -93,6 +94,10 @@ Each entry below includes exact logs/tombstones, reproduction steps, workarounds
   2. **Broken UE4 hardware occlusion queries (`VK_QUERY_TYPE_OCCLUSION`):** In Deep Rock Galactic, PowerVR returns `0` / desynced occlusion query results across both `DXVK 2.4.1-gplasync` and `DXVK 1.11.1-sarek`, hiding every static mesh prop beyond ~1 m until the camera enters its bounding sphere. Forcing UE4's shader-based HZB occlusion (`r.HZBOcclusion=2` in `Engine.ini`) completely fixes visibility and cuts draw calls `-62%` (`5,605 → 2,142`).
   3. **Frame-1 black-screen deadlocks in Unity 6 (PEAK):** `maxDeviceMemory=4096` (logs `Vidmem heap: 0 MB`), `rendererPresentMode=mailbox`, and `-force-vulkan` all deadlock on frame 1 on PowerVR (`maxDeviceMemory=0` + `fifo` + `dxvk 1.11.1-sarek` boots cleanly).
   4. **App-switch resume freezes under `fifo`:** In Deep Rock Galactic under `rendererPresentMode=fifo`, backgrounding GameNative (`SIGSTOP` → swapchain teardown → `SIGCONT` → swapchain recreate) frequently froze the game on resume; switching to `rendererPresentMode=mailbox` survived app-switch resume cleanly.
+  5. **Source 2 (Counter-Strike 2) black dynamic props & HDR `NaN` bloom across both DXVK and native `-vulkan`:**
+     - Under `DXVK 1.11.1-sarek`, the entire 3D viewport fails to render (pitch-black world behind a crisp 2D HUD, `Dispatch calls: 0`).
+     - Under `DXVK 2.6.1-gplasync`, static lightmapped map geometry renders cleanly (provided in-game `High Dynamic Range = Quality` and `FSR = Disabled`; `HDR = Performance` / FSR triggers `32×32` black `NaN` tile blocks across the map/sky, and `d3d11.enableRtOutputNanFixup=True` is needed to clear black sky/muzzle-flash bloom blobs), **but every non-lightmapped dynamic object** (player agents, weapons, ground cables, grass, debris props) renders pure `#000000` with animated silhouettes.
+     - Testing native `-vulkan` (zero DXVK, `v2`/`v9`) reproduced even more black objects (and crashed loading Practice at `4.13 GB` GPU mem / `96°C` when `maxDeviceMemory=0`), proving an upstream PowerVR DXT-48-1536 Vulkan shader bug on Source 2's dynamic Light Probe Volume / PBR lighting path. *(Note: `maxDeviceMemory=2048` worked cleanly on `DXVK 2.6.1-gplasync` and lifted `MemAvailable` from `200 MB → 702 MB`.)*
 
 ---
 
