@@ -59,6 +59,12 @@ KNOWN_GAMES = {
         "game_name": "Friends vs Friends",
         "default_config": ROOT / "configs" / "fvf_baseline.json",
     },
+    "cs2": {
+        "app_id": 730,
+        "source": "STEAM",
+        "game_name": "Counter-Strike 2",
+        "default_config": ROOT / "configs" / "cs2_baseline.json",
+    },
 }
 
 
